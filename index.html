@@ -43,11 +43,6 @@ svg text{font-family:"Alegreya Sans",Candara,sans-serif;fill:currentColor}
 #entrada .txt{padding:22px clamp(24px,6vw,96px);max-width:660px;justify-self:end;width:100%}
 #entrada h1{font-size:clamp(56px,min(7.6vw,13.2vh),118px);line-height:.86;margin-bottom:16px}
 #entrada p{max-width:40ch;margin-bottom:26px;font-size:21px}
-#entrada form{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap}
-#entrada input{color:var(--violeta);flex:1 1 170px;min-width:0;background:var(--papel);border:2px solid var(--tinta);padding:13px 24px;border-radius:99px;text-transform:uppercase;letter-spacing:.08em}
-#entrada input::placeholder{text-transform:none;letter-spacing:0;color:#8B62CE}
-#entrada label{display:block;font-weight:700;margin-top:26px;padding-left:4px}
-#entrada .link{background:none;border:0;padding:8px 4px;margin-top:16px;text-decoration:underline wavy 1.5px;text-underline-offset:6px}
 #aviso{font-weight:700;color:#FFF1C2;min-height:1.5em;margin:14px 0 0 4px!important;font-size:18px!important}
 #entrada .mapa{height:100%;min-height:300px}
 
@@ -314,14 +309,8 @@ a.btn{display:inline-block;text-decoration:none;white-space:nowrap}
     <img id="logo" alt="Logo de Portal GeoRP">
     <h1>Tu año en Portal GeoRP</h1>
     <p id="intro">Guerras, tratados y madrugadas de rol, en un expediente que es solo tuyo.</p>
-    <button class="btn" id="conDiscord" hidden>Entrar con Discord</button>
-    <form id="conCodigo" hidden>
-      <label for="codigo" style="flex-basis:100%;margin-top:10px">Tu código personal</label>
-      <input id="codigo" autocomplete="off" maxlength="12" placeholder="8 letras y números" required>
-      <button class="btn claro">Abrir</button>
-    </form>
+    <button class="btn" id="conDiscord">Entrar con Discord</button>
     <p id="aviso" role="status"></p>
-    <button class="link" id="ejemplo">Ver un ejemplo con datos inventados</button>
   </div>
   <div class="mapa" id="mapaEntrada" aria-hidden="true"></div>
 </main>
@@ -1117,26 +1106,33 @@ async function pedir(o){
   if(!r.ok)throw new Error(r.error);return r}
 async function ver(o){
   aviso("Buscando tu expediente…");document.querySelectorAll("#entrada .btn").forEach(b=>b.disabled=true);
-  try{const r=await pedir({accion:"ver",...o});aviso("");abrir(r.datos,r.red,r.anio)}catch(e){aviso(e.message)}
+  try{const r=await pedir({accion:"ver",...o});aviso("");abrir(r.datos,r.red,r.anio)}catch(e){aviso(e.message.replace(/ o entrá con tu código/,""))}
   document.querySelectorAll("#entrada .btn").forEach(b=>b.disabled=false)}
 const guardar=(k,v)=>{try{v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch{}},traer=k=>{try{return sessionStorage.getItem(k)}catch{return null}};
 const AQUI=location.origin+location.pathname;
-$("#conCodigo").onsubmit=e=>{e.preventDefault();ver({codigo:$("#codigo").value})};
-$("#ejemplo").onclick=()=>abrir(EJEMPLO,"Portal GeoRP","2026");
+/* teclas apretadas a la vez en la portada */
+const bajas=new Set(),tecla=e=>e.code==="KeyJ"||/^j$/i.test(e.key)?"j":e.code==="Digit7"||e.code==="Numpad7"||e.key==="7"?"7":"";
+addEventListener("keydown",e=>{const k=tecla(e);if(!k||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;bajas.add(k);if(bajas.size===2&&!$("#entrada").hidden&&!$("#entrada").classList.contains("fuera")){bajas.clear();aviso("");abrir(EJEMPLO,"Portal GeoRP","2026")}});
+addEventListener("keyup",e=>bajas.delete(tecla(e)));addEventListener("blur",()=>bajas.clear());
 /* textura de papel: motas finas, se genera una sola vez */
 function grano(){const c=document.createElement("canvas");c.width=c.height=220;const x=c.getContext("2d"),z=semilla("papel"),d=x.createImageData(220,220);for(let i=0;i<d.data.length;i+=4){const v=z();d.data[i]=d.data[i+1]=d.data[i+2]=v>.5?255:20;d.data[i+3]=v>.5?(v-.5)*34:(.5-v)*30}x.putImageData(d,0,0);x.strokeStyle="rgba(60,40,20,.09)";for(let i=0;i<16;i++){const a=z()*220,b=z()*220;x.beginPath();x.moveTo(a,b);x.quadraticCurveTo(a+z()*12,b+z()*12,a+z()*18-9,b+z()*18-9);x.stroke()}$("#grano").style.backgroundImage=`url(${c.toDataURL()})`}
 async function iniciar(){
   $("#filtros").innerHTML=ASPERO;grano();medidas();portada();requestAnimationFrame(cuadro);
   if(!API)return;
-  $("#conCodigo").hidden=false;
   const h=new URLSearchParams(location.hash.slice(1));if(location.hash)history.replaceState(null,"",AQUI);
   if(h.get("access_token")){const ok=h.get("state")&&h.get("state")===traer("georp_state");guardar("georp_state",null);if(ok)ver({token:h.get("access_token")});else aviso("El ingreso venció. Volvé a entrar con Discord.")}
   else if(h.get("error"))aviso("Cancelaste el ingreso con Discord.");
-  try{const i=await pedir({accion:"info"});
-    if(!i.publicado)$("#intro").textContent="Los expedientes todavía están clasificados. Volvé cuando el staff anuncie la apertura.";
-    if(i.clientId&&location.protocol.startsWith("http")){const b=$("#conDiscord");b.hidden=false;b.onclick=()=>{const s=crypto.randomUUID();guardar("georp_state",s);
-      location.href="https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:i.clientId,response_type:"token",redirect_uri:AQUI,scope:"identify",state:s})}}
-  }catch(e){if(!$("#aviso").textContent)aviso(e.message)}}
+  /* el botón está desde el principio; si lo tocan antes de que conteste la planilla, espera */
+  let info=null;const datos=()=>info||(info=pedir({accion:"info"}).catch(e=>{info=null;throw e}));
+  $("#conDiscord").onclick=async()=>{const b=$("#conDiscord");
+    if(!location.protocol.startsWith("http"))return aviso("Para entrar con Discord, abrí la página desde su enlace de internet.");
+    b.disabled=true;aviso("Conectando con Discord…");
+    try{const i=await datos();if(!i.clientId)throw new Error("El ingreso con Discord todavía no está configurado. Avisale al staff.");
+      const s=crypto.randomUUID();guardar("georp_state",s);
+      location.href="https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:i.clientId,response_type:"token",redirect_uri:AQUI,scope:"identify",state:s});setTimeout(()=>{b.disabled=false;aviso("")},4000)}
+    catch(e){aviso(e.message);b.disabled=false}};
+  try{const i=await datos();if(!i.publicado)$("#intro").textContent="Los expedientes todavía están clasificados. Volvé cuando el staff anuncie la apertura."}
+  catch(e){if(!$("#aviso").textContent)aviso(e.message)}}
 
 const EJEMPLO={usuario:"canciller_ejemplo",nombre:"Aurelio Vandt",avatar:"",mensajes:"8412",palabras:"196340",dias_activos:"231",puesto:"9",total:"340",
  horas:"610,480,302,121,40,12,8,22,60,110,180,240,310,355,290,260,340,420,505,610,702,803,890,742",meses:"410,520,680,455,390,720,1630,980,610,702,745,570",
